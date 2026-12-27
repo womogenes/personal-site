@@ -1,0 +1,54 @@
+---
+import Base from '../layouts/Base.astro';
+import { MediaAdmin } from '../components/MediaAdmin';
+import {
+  adminConfig,
+  canBootstrap,
+  isAdmin,
+  isSameOrigin,
+  signOut,
+} from '@lib/admin-auth';
+import { listMedia, listProjects, storage } from '@lib/b2-media';
+import type { LibraryPage } from '@lib/media';
+import '../styles/admin-theme.css';
+
+export const prerender = false;
+Astro.response.headers.set('Cache-Control', 'no-store');
+Astro.response.headers.set('X-Robots-Tag', 'noindex, nofollow');
+
+if (Astro.request.method === 'POST') {
+  if (!isSameOrigin(Astro))
+    return new Response('Request origin rejected.', { status: 403 });
+  signOut(Astro);
+  return Astro.redirect('/admin', 303);
+}
+const config = adminConfig();
+const signedIn = isAdmin(Astro);
+const initialView =
+  Astro.cookies.get('media_view')?.value === 'list' ? 'list' : 'gallery';
+const b2 = signedIn && storage();
+let initialProjects: string[] | undefined;
+let initialLibrary: LibraryPage | undefined;
+if (b2) {
+  try {
+    initialProjects = await listProjects(b2);
+    if (initialProjects[0]) {
+      initialLibrary = await listMedia(b2, { project: initialProjects[0] });
+    }
+  } catch {
+    // The client retries listings that could not be preloaded.
+  }
+}
+---
+
+<Base title="Media · William Y. Feng">
+  <MediaAdmin
+    client:load
+    {signedIn}
+    {initialView}
+    {initialProjects}
+    {initialLibrary}
+    canEnroll={Boolean(config && canBootstrap())}
+    hasPasskeys={Boolean(config?.credentials.length)}
+  />
+</Base>
