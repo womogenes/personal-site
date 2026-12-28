@@ -1,0 +1,20 @@
+---
+import Base from '../layouts/Base.astro';
+import { isAdmin } from '@lib/admin-auth';
+import { Gallery } from './Gallery';
+
+export const prerender = false;
+if (
+  !import.meta.env.DEV ||
+  Astro.url.hostname !== 'localhost' ||
+  !['127.0.0.1', '::1'].includes(Astro.clientAddress)
+)
+  return new Response(null, { status: 404 });
+if (!isAdmin(Astro)) return Astro.redirect('/admin');
+Astro.response.headers.set('Cache-Control', 'private, no-store');
+Astro.response.headers.set('X-Frame-Options', 'DENY');
+---
+
+<Base admin title="iCloud Photos">
+  <Gallery client:only="react" />
+</Base>

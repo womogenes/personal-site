@@ -29,7 +29,7 @@ export function passkeyRequest<T>(action: string, fields = {}): Promise<T> {
   return request('/api/admin/passkey', 'POST', { action, ...fields });
 }
 
-async function request<T>(
+export async function request<T>(
   url: string,
   method: string,
   body?: unknown,

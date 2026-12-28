@@ -106,3 +106,13 @@ export function uploadSize(loaded: number, total: number) {
   const format = divisor === 1 ? sizeFormat : uploadSizeFormat;
   return `${format.format(loaded / divisor)} / ${format.format(total / divisor)} ${unit}`;
 }
+
+export function durationText(duration: number) {
+  const seconds = Math.floor(duration);
+  const hours = Math.floor(seconds / 3600);
+  const minutes = Math.floor(seconds / 60) % 60;
+  const remainder = String(seconds % 60).padStart(2, '0');
+  return hours
+    ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}`
+    : `${minutes}:${remainder}`;
+}

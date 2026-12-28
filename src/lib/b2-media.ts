@@ -83,6 +83,23 @@ function objectUrl(
   );
 }
 
+function fileStem(name: string) {
+  return name
+    .trim()
+    .normalize('NFKD')
+    .replace(/\p{Diacritic}/gu, '')
+    .toLowerCase()
+    .replace(/[^a-z0-9]+/g, '-')
+    .replace(/^-|-$/g, '');
+}
+
+export function mediaKey(project: string, name: string, id: string) {
+  const extension = name.split('.').pop()!.toLowerCase();
+  const stem =
+    fileStem(name.slice(0, -(extension.length + 1))).slice(0, 100) || 'media';
+  return projectRoot + project + '/' + stem + '--' + id + '.' + extension;
+}
+
 export function previewKey(
   key: string,
   format: PreviewFormat,
@@ -278,6 +295,42 @@ async function listBackfilledPreviews(client: S3Client) {
   return keys;
 }
 
+export async function listMediaFiles(
+  { credentials }: Pick<Storage, 'credentials'>,
+  project?: string | null,
+  cursor?: string,
+  limit = 1000,
+) {
+  const session = nativeStorage(credentials);
+  const { apiUrl, token, bucketId } = await session;
+  const prefix = projectRoot + (project ? project + '/' : '');
+  const url = new URL('/b2api/v4/b2_list_file_names', apiUrl);
+  // '0' sorts immediately after '/', so this skips only the reserved directory.
+  const skipPreviews = (name: string) =>
+    name.startsWith(previewRoot) ? afterPreviewRoot : name;
+  url.search = new URLSearchParams({
+    bucketId,
+    prefix,
+    maxFileCount: String(limit),
+    ...(cursor && { startFileName: skipPreviews(cursor) }),
+  }).toString();
+  const response = await fetch(url, {
+    headers: { Authorization: token },
+    signal: AbortSignal.timeout(10000),
+    redirect: 'error',
+  });
+  if (!response.ok) {
+    if (response.status === 401 && nativeSession?.value === session)
+      nativeSession = undefined;
+    throw new Error('B2 media lookup failed.');
+  }
+  const { files, nextFileName }: FileListing = await response.json();
+  return {
+    files,
+    nextFileName: nextFileName ? skipPreviews(nextFileName) : undefined,
+  };
+}
+
 export async function listMedia(
   { client, host, credentials }: Storage,
   {
@@ -292,30 +345,12 @@ export async function listMedia(
     before?: number;
   } = {},
 ) {
-  const session = nativeStorage(credentials);
-  const { apiUrl, token, bucketId } = await session;
-  const prefix = projectRoot + (project ? project + '/' : '');
-  const url = new URL('/b2api/v4/b2_list_file_names', apiUrl);
-  // '0' sorts immediately after '/', so this skips only the reserved directory.
-  const skipPreviews = (name: string) =>
-    name.startsWith(previewRoot) ? afterPreviewRoot : name;
-  url.search = new URLSearchParams({
-    bucketId,
-    prefix,
-    maxFileCount: '100',
-    ...(cursor && { startFileName: skipPreviews(cursor) }),
-  }).toString();
-  const response = await fetch(url, {
-    headers: { Authorization: token },
-    signal: AbortSignal.timeout(10000),
-    redirect: 'error',
-  });
-  if (!response.ok) {
-    if (response.status === 401 && nativeSession?.value === session)
-      nativeSession = undefined;
-    throw new Error('B2 media lookup failed.');
-  }
-  const { files, nextFileName }: FileListing = await response.json();
+  const { files, nextFileName } = await listMediaFiles(
+    { credentials },
+    project,
+    cursor,
+    100,
+  );
   const entries = files.filter(
     ({ fileName, uploadTimestamp }) =>
       safeObjectKey(fileName) &&
@@ -344,6 +379,6 @@ export async function listMedia(
         );
       }),
     ),
-    cursor: nextFileName ? skipPreviews(nextFileName) : undefined,
+    cursor: nextFileName ?? undefined,
   };
 }

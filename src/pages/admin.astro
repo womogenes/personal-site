@@ -5,12 +5,12 @@ import {
   adminConfig,
   canBootstrap,
   isAdmin,
+  isTailnetDev,
   isSameOrigin,
   signOut,
 } from '@lib/admin-auth';
 import { listMedia, listProjects, storage } from '@lib/b2-media';
 import type { LibraryPage } from '@lib/media';
-import '../styles/admin-theme.css';
 
 export const prerender = false;
 Astro.response.headers.set('Cache-Control', 'no-store');
@@ -23,7 +23,8 @@ if (Astro.request.method === 'POST') {
   return Astro.redirect('/admin', 303);
 }
 const config = adminConfig();
-const signedIn = isAdmin(Astro);
+const tailnet = isTailnetDev(Astro);
+const signedIn = tailnet || isAdmin(Astro);
 const initialView =
   Astro.cookies.get('media_view')?.value === 'list' ? 'list' : 'gallery';
 const b2 = signedIn && storage();
@@ -41,10 +42,11 @@ if (b2) {
 }
 ---
 
-<Base title="Media · William Y. Feng">
+<Base admin title="Media · William Y. Feng">
   <MediaAdmin
     client:load
     {signedIn}
+    {tailnet}
     {initialView}
     {initialProjects}
     {initialLibrary}

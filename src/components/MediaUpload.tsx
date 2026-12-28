@@ -137,7 +137,9 @@ export function MediaUpload({
         file,
         project: target,
         uploadedBytes: 0,
-        id: crypto.randomUUID().replaceAll('-', '').slice(0, 16),
+        id: Array.from(crypto.getRandomValues(new Uint8Array(8)), (byte) =>
+          byte.toString(16).padStart(2, '0'),
+        ).join(''),
       }));
       setJobs((items) => [...items, ...batch]);
       pending.current.push(...batch);

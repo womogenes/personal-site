@@ -5,7 +5,7 @@ import {
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
 import { getSignedUrl } from '@aws-sdk/s3-request-presigner';
-import { isAdmin, isSameOrigin } from '@lib/admin-auth';
+import { isAdmin, isSameOrigin, isTailnetDev } from '@lib/admin-auth';
 import {
   mediaType,
   isVideo,
@@ -23,6 +23,7 @@ import {
   bucket,
   listMedia,
   listProjects,
+  mediaKey,
   mediaObject,
   previewKey,
   safeObjectKey,
@@ -30,16 +31,6 @@ import {
 } from '@lib/b2-media';
 
 export const prerender = false;
-
-function fileStem(name: string) {
-  return name
-    .trim()
-    .normalize('NFKD')
-    .replace(/\p{Diacritic}/gu, '')
-    .toLowerCase()
-    .replace(/[^a-z0-9]+/g, '-')
-    .replace(/^-|-$/g, '');
-}
 
 function json(value: unknown, status = 200) {
   return Response.json(value, {
@@ -49,10 +40,13 @@ function json(value: unknown, status = 200) {
 }
 
 export const ALL: APIRoute = async (context) => {
-  if (!isAdmin(context))
+  const tailnet = isTailnetDev(context);
+  if (!tailnet && !isAdmin(context))
     return json({ error: 'Sign in to manage media.' }, 401);
   const { request, url } = context;
-  if (request.method !== 'GET' && !isSameOrigin(context))
+  const origin = request.headers.get('origin');
+  const sameOrigin = tailnet ? origin === url.origin : isSameOrigin(context);
+  if ((request.method !== 'GET' || origin) && !sameOrigin)
     return json({ error: 'Request origin rejected.' }, 403);
   const b2 = storage();
   if (!b2)
@@ -184,11 +178,7 @@ export const ALL: APIRoute = async (context) => {
     ) {
       return json({ error: 'Invalid video duration.' }, 400);
     }
-    const extension = name.split('.').pop()!.toLowerCase();
-    const stem =
-      fileStem(name.slice(0, -(extension.length + 1))).slice(0, 100) || 'media';
-    const key =
-      projectRoot + project + '/' + stem + '--' + id + '.' + extension;
+    const key = mediaKey(project, name, id);
     const metadata: Record<string, string> = {};
     const format = preview?.format;
     if (previewFormat(format)) metadata.preview = format;

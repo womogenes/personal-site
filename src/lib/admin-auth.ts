@@ -100,6 +100,10 @@ function read(context: APIContext, name: string): string | undefined {
   if (expiry > Date.now()) return data;
 }
 
+export function isTailnetDev({ request }: APIContext) {
+  return import.meta.env.DEV && request.headers.get('x-tailnet-dev') === '1';
+}
+
 export function isAdmin(context: APIContext) {
   const id = read(context, session);
   return Boolean(

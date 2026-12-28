@@ -43,9 +43,10 @@ function FolderMenu({
   onNew: () => void;
   disabled: boolean;
 }) {
+  if (disabled) return children;
   return (
     <ContextMenu>
-      <ContextMenuTrigger disabled={disabled}>{children}</ContextMenuTrigger>
+      <ContextMenuTrigger>{children}</ContextMenuTrigger>
       <ContextMenuContent finalFocus={false}>
         <ContextMenuItem onClick={onNew}>
           <FolderPlusIcon />
@@ -210,23 +211,26 @@ export function MediaProjects({
     >
       <div className="bg-muted/60 focus-within:ring-ring/50 flex h-7 min-w-0 items-center gap-1 rounded-md pr-0.5 pl-7 focus-within:ring-1">
         <FolderIcon className="size-3.5 shrink-0" aria-hidden="true" />
-        <Input
-          className="h-full w-0 flex-1 rounded-none border-0 bg-transparent p-0 shadow-none focus-visible:ring-0 md:text-[0.8rem] dark:bg-transparent"
-          key={draft.parent}
-          aria-label="Folder name"
-          aria-invalid={Boolean(error)}
-          aria-describedby={error ? 'new-folder-error' : undefined}
-          placeholder="New folder"
-          enterKeyHint="done"
-          value={draft.name}
-          onChange={(event) => {
-            setDraft({ ...draft, name: event.target.value });
-            setError('');
-          }}
-          maxLength={80}
-          readOnly={pending}
-          autoFocus
-        />
+        {/* Keep a 16px mobile input to avoid Safari focus zoom. Scale it to match the 0.8rem folder labels. */}
+        <div className="h-full min-w-0 flex-1 overflow-hidden">
+          <Input
+            className="h-full rounded-none border-0 bg-transparent p-0 font-medium shadow-none focus-visible:ring-0 max-md:w-[125%] max-md:origin-left max-md:scale-80 md:text-[0.8rem] dark:bg-transparent"
+            key={draft.parent}
+            aria-label="Folder name"
+            aria-invalid={Boolean(error)}
+            aria-describedby={error ? 'new-folder-error' : undefined}
+            placeholder="New folder"
+            enterKeyHint="done"
+            value={draft.name}
+            onChange={(event) => {
+              setDraft({ ...draft, name: event.target.value });
+              setError('');
+            }}
+            maxLength={80}
+            readOnly={pending}
+            autoFocus
+          />
+        </div>
         <Button
           type="submit"
           variant="ghost"

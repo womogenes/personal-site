@@ -1,0 +1,14 @@
+---
+import Base from '@/layouts/Base.astro';
+
+const { title } = Astro.props.frontmatter;
+---
+
+<Base title={title}>
+  <main class="min-h-screen px-4 py-12 lg:pt-32 dark:bg-zinc-900">
+    <article class="blog dark:blog-invert blog-img:rounded-lg mx-auto not-dark:text-black not-dark:blog-headings:text-black">
+      <h1>{title}</h1>
+      <slot />
+    </article>
+  </main>
+</Base>

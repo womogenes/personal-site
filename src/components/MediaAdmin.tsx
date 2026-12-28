@@ -39,6 +39,7 @@ import {
 import { ToggleGroup, ToggleGroupItem } from '@/components/ui/toggle-group';
 import {
   displayName,
+  durationText,
   fileSize,
   projectFor,
   type MediaObject,
@@ -142,16 +143,6 @@ function loadedOn(object: MediaObject) {
   return object.modified ? dateText(new Date(object.modified)) : '—';
 }
 
-function durationText(duration: number) {
-  const seconds = Math.floor(duration);
-  const hours = Math.floor(seconds / 3600);
-  const minutes = Math.floor(seconds / 60) % 60;
-  const remainder = String(seconds % 60).padStart(2, '0');
-  return hours
-    ? `${hours}:${String(minutes).padStart(2, '0')}:${remainder}`
-    : `${minutes}:${remainder}`;
-}
-
 function MediaLibrary({
   initialView,
   initialProjects,
@@ -201,7 +192,20 @@ function MediaLibrary({
   async function copyLink(object: MediaObject) {
     if (!object.publicUrl) return;
     try {
-      await navigator.clipboard.writeText(object.publicUrl);
+      if (navigator.clipboard) {
+        await navigator.clipboard.writeText(object.publicUrl);
+      } else {
+        const input = document.createElement('textarea');
+        input.value = object.publicUrl;
+        input.className = 'fixed top-0 opacity-0';
+        document.body.append(input);
+        try {
+          input.select();
+          if (!document.execCommand('copy')) throw new Error('Copy failed');
+        } finally {
+          input.remove();
+        }
+      }
       setCopy({ key: object.key, feedback: 'copied' });
     } catch {
       setCopy({ key: object.key, feedback: 'failed' });
@@ -636,6 +640,7 @@ function MediaLibrary({
 export function MediaAdmin(
   props: LibraryProps & {
     signedIn: boolean;
+    tailnet: boolean;
     canEnroll: boolean;
     hasPasskeys: boolean;
   },
@@ -662,7 +667,19 @@ export function MediaAdmin(
         <a href="/" className="text-muted-foreground hover:text-foreground">
           William Y. Feng
         </a>
-        <MediaAccess {...props} ready={ready} />
+        {!props.tailnet && (
+          <div className="flex items-center gap-1">
+            {import.meta.env.DEV && (
+              <Button
+                variant="ghost"
+                render={<a href="/admin/experimental-icloud-transfer/" />}
+              >
+                iCloud
+              </Button>
+            )}
+            <MediaAccess {...props} ready={ready} />
+          </div>
+        )}
       </header>
       <MediaLibrary {...props} ready={ready} />
     </main>
