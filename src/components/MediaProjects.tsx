@@ -77,7 +77,9 @@ function ProjectFolder({
     <Collapsible open={open || revealed} onOpenChange={setOpen}>
       {header}
       {children && (
-        <CollapsibleContent className={cn('grid', indent && 'ml-3')}>
+        <CollapsibleContent
+          className={cn('grid grid-cols-1', indent && 'ml-3')}
+        >
           {children}
         </CollapsibleContent>
       )}

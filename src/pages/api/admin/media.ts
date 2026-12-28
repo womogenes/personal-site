@@ -1,6 +1,7 @@
 import type { APIRoute } from 'astro';
 import {
   DeleteObjectCommand,
+  GetObjectCommand,
   HeadObjectCommand,
   PutObjectCommand,
 } from '@aws-sdk/client-s3';
@@ -9,6 +10,7 @@ import { isAdmin, isSameOrigin, isTailnetDev } from '@lib/admin-auth';
 import {
   mediaType,
   isVideo,
+  isHeic,
   maxPreviewSize,
   maxUploadSize,
   projectRoot,
@@ -112,6 +114,97 @@ export const ALL: APIRoute = async (context) => {
       return json({ removed: true });
     }
 
+    if (body.action === 'rotate') {
+      const { key, degrees, revision } = body;
+      if (
+        !safeObjectKey(key) ||
+        isVideo(key) ||
+        ![90, 180, 270].includes(degrees)
+      )
+        return json({ error: 'Choose an image and a quarter turn.' }, 400);
+
+      const source = await client.send(
+        new GetObjectCommand({ Bucket: bucket, Key: key }),
+      );
+      if (!source.Body) return json({ error: 'Image unavailable.' }, 404);
+      if (source.Metadata?.revision !== revision) {
+        await source.Body.transformToWebStream().cancel();
+        return json(
+          { error: 'This image changed. Refresh before rotating again.' },
+          409,
+        );
+      }
+      const { default: sharp } = await import('sharp');
+      const image = sharp(await source.Body.transformToByteArray());
+      const info = await image.metadata();
+      if ((info.pages ?? 1) > 1)
+        return json({ error: 'Animated images cannot be rotated.' }, 400);
+
+      const rotated = image.autoOrient().rotate(degrees);
+      const data = await (
+        info.format === 'jpeg'
+          ? rotated.clone().jpeg({ quality: 94 })
+          : rotated.clone()
+      ).toBuffer();
+      const format = previewFormat(source.Metadata?.preview)
+        ? source.Metadata.preview
+        : 'webp';
+      const thumb = await rotated
+        .clone()
+        .resize(640, 640, { fit: 'inside', withoutEnlargement: true })
+        .toFormat(format === 'jpg' ? 'jpeg' : 'webp', { quality: 78 })
+        .toBuffer();
+      const uploaded =
+        Number(source.Metadata?.uploaded) ||
+        source.LastModified?.getTime() ||
+        Date.now();
+      const metadata = {
+        ...source.Metadata,
+        preview: format,
+        uploaded: String(uploaded),
+        revision: crypto.randomUUID(),
+      };
+      const thumbnail = { Bucket: bucket, Key: previewKey(key, format) };
+      const result = await client.send(
+        new PutObjectCommand({
+          ...thumbnail,
+          Body: thumb,
+          ContentType: previewTypes[format],
+        }),
+      );
+      try {
+        await client.send(
+          new PutObjectCommand({
+            Bucket: bucket,
+            Key: key,
+            Body: data,
+            Metadata: metadata,
+            ContentType: mediaType(key),
+            CacheControl: source.CacheControl,
+          }),
+        );
+      } catch (error) {
+        if (result.VersionId)
+          await client.send(
+            new DeleteObjectCommand({
+              ...thumbnail,
+              VersionId: result.VersionId,
+            }),
+          );
+        throw error;
+      }
+      return json(
+        await mediaObject(
+          client,
+          host,
+          key,
+          data.length,
+          new Date(uploaded).toISOString(),
+          metadata,
+        ),
+      );
+    }
+
     if (body.action === 'create') {
       const name = typeof body.name === 'string' ? body.name.trim() : '';
       const parent = body.parent ?? '';
@@ -158,7 +251,7 @@ export const ALL: APIRoute = async (context) => {
       );
     }
     const contentType = mediaType(name);
-    if (!contentType)
+    if (!contentType || isHeic(name))
       return json({ error: 'This file format is unsupported.' }, 400);
     if (
       preview !== undefined &&

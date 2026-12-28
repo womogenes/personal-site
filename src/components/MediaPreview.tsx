@@ -3,7 +3,13 @@ import { cn } from 'cn';
 import { Skeleton } from '@/components/ui/skeleton';
 import { displayName, isVideo, type MediaObject } from '@lib/media';
 
-export function MediaPreview({ item }: { item: MediaObject }) {
+export function MediaPreview({
+  item,
+  degrees = 0,
+}: {
+  item: MediaObject;
+  degrees?: number;
+}) {
   const video = isVideo(item.key);
   const poster = video ? item.thumbnailUrl : undefined;
   const [loading, setLoading] = useState(!video || Boolean(poster));
@@ -22,6 +28,7 @@ export function MediaPreview({ item }: { item: MediaObject }) {
 
   const mediaClass = cn(
     'absolute inset-0 m-auto max-h-full max-w-full rounded-lg object-contain',
+    degrees % 180 !== 0 && 'max-h-[100cqw] max-w-[100cqh]',
     loading && 'invisible',
   );
 
@@ -31,7 +38,7 @@ export function MediaPreview({ item }: { item: MediaObject }) {
   }
 
   return (
-    <div className="relative h-[min(62dvh,calc(100dvh-12rem))] min-h-24 w-full shrink-0">
+    <div className="[container-type:size] relative h-[min(62dvh,calc(100dvh-12rem))] min-h-24 w-full shrink-0">
       {loading && (
         <>
           <span role="status" className="sr-only">
@@ -66,6 +73,7 @@ export function MediaPreview({ item }: { item: MediaObject }) {
           className={mediaClass}
           src={item.url}
           alt={name}
+          style={{ rotate: degrees + 'deg' }}
           onLoad={() => setLoading(false)}
           onError={fail}
         />

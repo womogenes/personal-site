@@ -3,6 +3,8 @@ import { MediaDateFilter, dateBounds, dateText } from './MediaDateFilter';
 import type { DateRange } from 'react-day-picker';
 import { useEffect, useRef, useState, useCallback, useMemo } from 'react';
 import {
+  ArrowClockwiseIcon,
+  ArrowCounterClockwiseIcon,
   CaretLeftIcon,
   CaretRightIcon,
   CheckIcon,
@@ -41,6 +43,7 @@ import {
   displayName,
   durationText,
   fileSize,
+  isVideo,
   projectFor,
   type MediaObject,
   type LibraryPage,
@@ -177,6 +180,35 @@ function MediaLibrary({
   const [retry, setRetry] = useState(0);
   const request = useRef<AbortController | null>(null);
   const [preview, setPreview] = useState<MediaObject>();
+  const [degrees, setDegrees] = useState(0);
+  const [saving, setSaving] = useState(false);
+  const [rotationError, setRotationError] = useState('');
+
+  function rotate(angle: number) {
+    setRotationError('');
+    setDegrees((current) => (current + angle + 360) % 360);
+  }
+  async function saveRotation() {
+    if (!preview || saving || !degrees) return;
+    setSaving(true);
+    try {
+      const updated = await mediaRequest<MediaObject>({}, 'POST', {
+        action: 'rotate',
+        key: preview.key,
+        revision: preview.revision,
+        degrees,
+      });
+      setChanges((items) => ({ ...items, [updated.key]: updated }));
+      setPreview(updated);
+      setDegrees(0);
+      setRotationError('');
+    } catch (err) {
+      setRotationError(errorMessage(err));
+    } finally {
+      setSaving(false);
+    }
+  }
+
   const [deletion, setDeletion] = useState<Deletion>();
   const [copy, setCopy] = useState<{ key: string; feedback: CopyFeedback }>();
   useEffect(() => {
@@ -351,6 +383,8 @@ function MediaLibrary({
         aria-label={list ? undefined : 'Open ' + name}
         onClick={(event) => {
           lastThumbnail.current = event.currentTarget;
+          setDegrees(0);
+          setRotationError('');
           setPreview(object);
         }}
       >
@@ -362,6 +396,7 @@ function MediaLibrary({
           />
         ) : (
           <MediaThumbnail
+            duration={object.duration}
             name={name}
             source={object.thumbnailUrl}
             className="absolute inset-0"
@@ -528,7 +563,7 @@ function MediaLibrary({
         <Dialog
           open={Boolean(preview)}
           onOpenChange={(open) => {
-            if (!open) setPreview(undefined);
+            if (!open && !saving) setPreview(undefined);
           }}
         >
           <DialogContent
@@ -554,36 +589,88 @@ function MediaLibrary({
                     ].join(' · ')}
                   </DialogDescription>
                 </DialogHeader>
-                <MediaPreview key={preview.key} item={preview} />
+                <MediaPreview
+                  key={preview.url}
+                  item={preview}
+                  degrees={degrees}
+                />
+                {rotationError && (
+                  <p role="alert" className="text-destructive text-sm">
+                    {rotationError}
+                  </p>
+                )}
                 {copy?.key === preview.key && copy.feedback === 'failed' && (
                   <p className="text-destructive text-sm">
                     Could not copy the link.
                   </p>
                 )}
                 <DialogFooter className="shrink-0 border-t-0 bg-transparent">
-                  {preview.publicUrl && (
-                    <Button
-                      variant="outline"
-                      onClick={() => void copyLink(preview)}
-                    >
-                      <StableButtonLabel
-                        idle="Copy link"
-                        active="Copied"
-                        switched={
-                          copy?.key === preview.key &&
-                          copy.feedback === 'copied'
-                        }
-                      />
-                    </Button>
+                  {!isVideo(preview.key) && (
+                    <div className="flex justify-center gap-1 sm:mr-auto">
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Rotate left"
+                        disabled={saving}
+                        onClick={() => rotate(-90)}
+                      >
+                        <ArrowCounterClockwiseIcon />
+                      </Button>
+                      <Button
+                        size="icon"
+                        variant="ghost"
+                        aria-label="Rotate right"
+                        disabled={saving}
+                        onClick={() => rotate(90)}
+                      >
+                        <ArrowClockwiseIcon />
+                      </Button>
+                    </div>
                   )}
-                  <Button
-                    variant="ghost"
-                    onClick={(event) =>
-                      confirmDelete(preview, event.currentTarget)
-                    }
-                  >
-                    Delete
-                  </Button>
+                  {degrees !== 0 ? (
+                    <>
+                      <Button
+                        variant="outline"
+                        disabled={saving}
+                        onClick={() => rotate(-degrees)}
+                      >
+                        Cancel
+                      </Button>
+                      <Button disabled={saving} onClick={saveRotation}>
+                        <StableButtonLabel
+                          idle="Save"
+                          active="Saving…"
+                          switched={saving}
+                        />
+                      </Button>
+                    </>
+                  ) : (
+                    <>
+                      {preview.publicUrl && (
+                        <Button
+                          variant="outline"
+                          onClick={() => void copyLink(preview)}
+                        >
+                          <StableButtonLabel
+                            idle="Copy link"
+                            active="Copied"
+                            switched={
+                              copy?.key === preview.key &&
+                              copy.feedback === 'copied'
+                            }
+                          />
+                        </Button>
+                      )}
+                      <Button
+                        variant="ghost"
+                        onClick={(event) =>
+                          confirmDelete(preview, event.currentTarget)
+                        }
+                      >
+                        Delete
+                      </Button>
+                    </>
+                  )}
                 </DialogFooter>
               </>
             )}

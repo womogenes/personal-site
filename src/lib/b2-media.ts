@@ -69,10 +69,9 @@ function objectUrl(
   isPublic: boolean,
 ) {
   if (isPublic) {
-    const cdnOrigin = mediaType(key)?.startsWith('image/')
-      ? getSecret('B2_MEDIA_CDN_ORIGIN')?.replace(/\/+$/, '')
-      : undefined;
-    const origin = cdnOrigin || `https://${bucket}.${host}`;
+    const origin =
+      getSecret('B2_MEDIA_CDN_ORIGIN')?.replace(/\/+$/, '') ||
+      `https://${bucket}.${host}`;
     const path = key.split('/').map(encodeURIComponent).join('/');
     return `${origin}/${path}`;
   }
@@ -131,12 +130,16 @@ export async function mediaObject(
     thumbnail ? objectUrl(client, host, thumbnail, isPublic) : undefined,
   ]);
   const duration = Number(metadata?.duration);
+  const revision = isPublic && metadata?.revision;
+  const versioned = (src: string) =>
+    revision ? src + '?v=' + encodeURIComponent(revision) : src;
   return {
     key,
     size,
     modified,
-    url,
-    thumbnailUrl,
+    revision: metadata?.revision,
+    url: versioned(url),
+    thumbnailUrl: thumbnailUrl && versioned(thumbnailUrl),
     publicUrl: isPublic ? url : undefined,
     duration:
       isVideo(key) && Number.isFinite(duration) && duration >= 0
@@ -351,13 +354,18 @@ export async function listMedia(
     cursor,
     100,
   );
-  const entries = files.filter(
-    ({ fileName, uploadTimestamp }) =>
-      safeObjectKey(fileName) &&
-      (!project || projectFor(fileName) === project) &&
-      uploadTimestamp >= after &&
-      uploadTimestamp < before,
-  );
+  const entries = files
+    .map((file) => ({
+      ...file,
+      uploadTimestamp: Number(file.fileInfo?.uploaded) || file.uploadTimestamp,
+    }))
+    .filter(
+      ({ fileName, uploadTimestamp }) =>
+        safeObjectKey(fileName) &&
+        (!project || projectFor(fileName) === project) &&
+        uploadTimestamp >= after &&
+        uploadTimestamp < before,
+    );
   const backfilled = entries.some(
     ({ fileName, fileInfo }) =>
       !isVideo(fileName) && !previewFormat(fileInfo?.preview),

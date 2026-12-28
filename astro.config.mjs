@@ -50,6 +50,17 @@ export default defineConfig({
     plugins: [
       tailwindcss(),
       {
+        // Avoid flashing fallback text when Astro reloads Markdown in development.
+        name: 'dev-font-display',
+        apply: 'serve',
+        enforce: 'pre',
+        transform(css, id) {
+          if (!id.includes('/@fontsource/inter/') || !id.endsWith('.css'))
+            return;
+          return css.replaceAll('font-display: swap', 'font-display: block');
+        },
+      },
+      {
         name: 'tailnet-dev',
         configureServer({ httpServer, middlewares }) {
           middlewares.use((request, _, next) => {

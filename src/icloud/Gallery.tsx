@@ -12,10 +12,9 @@ import {
   CircleNotchIcon,
   WarningCircleIcon,
   PlusIcon,
-  PlayIcon,
 } from '@phosphor-icons/react';
 import { cn } from 'cn';
-import { MediaThumbnail } from '@/components/MediaRow';
+import { MediaThumbnail, VideoOverlay } from '@/components/MediaRow';
 import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Skeleton } from '@/components/ui/skeleton';
@@ -36,7 +35,7 @@ import {
   mediaRequest,
   request as adminRequest,
 } from '@lib/media-client';
-import { durationText, isVideo, uploadSize } from '@lib/media';
+import { isVideo, uploadSize } from '@lib/media';
 import type { Photo } from './bridge';
 import type { Job } from './queue';
 
@@ -695,7 +694,7 @@ export function Gallery() {
                     data-photo={item.id}
                     data-date={item.date}
                     data-rank={item.rank}
-                    className="relative aspect-square min-w-0"
+                    className="relative aspect-square min-w-0 rounded-lg [&>span]:rounded-b-lg"
                   >
                     <button
                       type="button"
@@ -745,25 +744,14 @@ export function Gallery() {
                       )}
                     </button>
                     {isVideo(item.name) && (
-                      <div className="pointer-events-none absolute inset-x-0 bottom-0 flex items-center justify-between p-1 text-white drop-shadow-md">
-                        <Button
-                          size="icon-sm"
-                          variant="ghost"
-                          className="pointer-events-auto"
-                          aria-label={'Play ' + item.name}
-                          onClick={() => {
-                            setPlaybackError(false);
-                            setPlaying(item);
-                          }}
-                        >
-                          <PlayIcon weight="fill" />
-                        </Button>
-                        {item.duration !== undefined && (
-                          <span className="pr-1 text-xs font-medium tabular-nums">
-                            {durationText(item.duration)}
-                          </span>
-                        )}
-                      </div>
+                      <VideoOverlay
+                        name={item.name}
+                        duration={item.duration}
+                        onPlay={() => {
+                          setPlaybackError(false);
+                          setPlaying(item);
+                        }}
+                      />
                     )}
                   </div>
                 );

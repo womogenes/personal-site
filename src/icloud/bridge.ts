@@ -37,7 +37,7 @@ async function compile() {
     CREATE INDEX IF NOT EXISTS recently_used ON thumbnails(used);
   `);
   await promisify(execFile)('go', ['build', '-o', binary, '.'], {
-    cwd: 'tools/icloud',
+    cwd: 'src/icloud/rclone',
     timeout: 180000,
   });
 }

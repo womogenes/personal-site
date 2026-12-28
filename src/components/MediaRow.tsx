@@ -1,21 +1,58 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { ImageIcon, PlayIcon } from '@phosphor-icons/react';
 import { cn } from 'cn';
-import { isVideo } from '@lib/media';
+import { Button } from '@/components/ui/button';
+import { durationText, isVideo } from '@lib/media';
 
 export const mediaRowClass =
   'flex min-w-0 items-center gap-3 border border-transparent px-2 py-2 max-sm:gap-2 max-sm:py-1.5';
+
+export function VideoOverlay({
+  name,
+  duration,
+  onPlay,
+}: {
+  name: string;
+  duration?: number;
+  onPlay?: () => void;
+}) {
+  const icon = <PlayIcon weight="fill" className="size-4" aria-hidden="true" />;
+  return (
+    <span className="pointer-events-none absolute inset-x-0 bottom-0 z-10 flex items-center justify-between bg-linear-to-t from-black/50 to-transparent p-1 pt-3 text-white">
+      {onPlay ? (
+        <Button
+          size="icon-sm"
+          variant="ghost"
+          className="pointer-events-auto"
+          aria-label={'Play ' + name}
+          onClick={onPlay}
+        >
+          {icon}
+        </Button>
+      ) : (
+        <span className="grid size-7 place-items-center">{icon}</span>
+      )}
+      {duration !== undefined && (
+        <span className="pr-1 text-xs font-medium tabular-nums">
+          {durationText(duration)}
+        </span>
+      )}
+    </span>
+  );
+}
 
 export function MediaThumbnail({
   name,
   source,
   className,
   compact = false,
+  duration,
 }: {
   name: string;
   source?: string | Blob;
   className: string;
   compact?: boolean;
+  duration?: number;
 }) {
   const [localUrl, setLocalUrl] = useState<string>();
   useEffect(() => {
@@ -45,14 +82,15 @@ export function MediaThumbnail({
         />
       )}
       {isVideo(name) ? (
-        <PlayIcon
-          weight="fill"
-          className={cn(
-            'z-10 rounded-full bg-neutral-600/90 text-white',
-            compact ? 'size-5 p-1' : 'size-10 p-2.5',
-          )}
-          aria-hidden="true"
-        />
+        compact ? (
+          <PlayIcon
+            weight="fill"
+            className="z-10 size-5 rounded-full bg-neutral-600/90 p-1 text-white"
+            aria-hidden="true"
+          />
+        ) : (
+          <VideoOverlay name={name} duration={duration} />
+        )
       ) : (
         <ImageIcon
           className="text-muted-foreground size-4"

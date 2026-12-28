@@ -26,7 +26,12 @@ import {
   uploadSize,
   type MediaObject,
 } from '@lib/media';
-import { createFolder, errorMessage, uploadMedia } from '@lib/media-client';
+import {
+  createFolder,
+  errorMessage,
+  fileFromUrl,
+  uploadMedia,
+} from '@lib/media-client';
 
 const formats = Object.keys(mediaTypes)
   .map((extension) => '.' + extension)
@@ -42,6 +47,7 @@ type Job = {
 };
 type Upload = {
   files: File[];
+  url: string;
   project: string;
   error?: string;
   submitting?: boolean;
@@ -66,6 +72,7 @@ export function MediaUpload({
 }) {
   const [upload, setUpload] = useState<Upload>();
   const [jobs, setJobs] = useState<Job[]>([]);
+  const download = useRef<AbortController | null>(null);
   const fileInput = useRef<HTMLInputElement>(null);
   const pending = useRef<Job[]>([]);
   const active = useRef(0);
@@ -73,6 +80,7 @@ export function MediaUpload({
   function openUpload(selected: File[] = []) {
     setUpload({
       files: selected,
+      url: '',
       project: project || projects[0] || '+new',
     });
   }
@@ -105,7 +113,9 @@ export function MediaUpload({
 
   async function startBatch(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!upload?.files.length || upload.submitting) return;
+    if (!upload || upload.submitting) return;
+    const url = upload.url.trim();
+    if (!upload.files.length && !url) return;
     const { files, project: targetProject } = upload;
     const newName = String(
       new FormData(event.currentTarget).get('name') ?? '',
@@ -125,7 +135,15 @@ export function MediaUpload({
       return;
     }
     setUpload({ ...upload, submitting: true, error: undefined });
+    const controller = new AbortController();
     try {
+      const batchFiles = [...files];
+      if (url) {
+        download.current = controller;
+        batchFiles.push(await fileFromUrl(url, controller.signal));
+        if (controller.signal.aborted) return;
+        download.current = null;
+      }
       let target = targetProject;
       if (target === '+new') {
         target = projects.includes(newName)
@@ -133,7 +151,7 @@ export function MediaUpload({
           : await createFolder(newName);
         onProjectCreated(target);
       }
-      const batch = files.map((file) => ({
+      const batch = batchFiles.map((file) => ({
         file,
         project: target,
         uploadedBytes: 0,
@@ -146,6 +164,8 @@ export function MediaUpload({
       setUpload(undefined);
       pump();
     } catch (error) {
+      if (controller.signal.aborted) return;
+      download.current = null;
       setUpload({ ...upload, error: errorMessage(error) });
     }
   }
@@ -178,7 +198,11 @@ export function MediaUpload({
           disablePointerDismissal
           onOpenChange={(open) => {
             if (open) openUpload();
-            else if (!upload?.submitting) setUpload(undefined);
+            else if (!upload?.submitting || download.current) {
+              download.current?.abort();
+              download.current = null;
+              setUpload(undefined);
+            }
           }}
         >
           <DialogTrigger
@@ -264,6 +288,26 @@ export function MediaUpload({
                     }}
                   />
                 </div>
+                <div className="grid gap-2">
+                  <Label htmlFor="media-url">Media URL</Label>
+                  <Input
+                    id="media-url"
+                    type="url"
+                    placeholder="https://"
+                    autoComplete="off"
+                    autoCapitalize="none"
+                    spellCheck={false}
+                    value={upload.url}
+                    disabled={upload.submitting}
+                    onChange={(event) =>
+                      setUpload({
+                        ...upload,
+                        url: event.target.value,
+                        error: undefined,
+                      })
+                    }
+                  />
+                </div>
                 {upload.error && (
                   <p role="alert" className="text-destructive text-sm">
                     {upload.error}
@@ -271,9 +315,16 @@ export function MediaUpload({
                 )}
                 <Button
                   type="submit"
-                  disabled={!upload.files.length || upload.submitting}
+                  disabled={
+                    (!upload.files.length && !upload.url.trim()) ||
+                    upload.submitting
+                  }
                 >
-                  {upload.submitting ? 'Starting…' : 'Upload'}
+                  {upload.submitting
+                    ? upload.url.trim()
+                      ? 'Downloading…'
+                      : 'Starting…'
+                    : 'Upload'}
                 </Button>
               </form>
             )}

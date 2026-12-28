@@ -2,6 +2,7 @@
 package main
 
 import (
+	"bytes"
 	"context"
 	"encoding/base64"
 	"encoding/json"
@@ -9,6 +10,7 @@ import (
 	"net/http"
 	"net/url"
 	"os"
+	"os/exec"
 	"strings"
 	"time"
 
@@ -47,6 +49,7 @@ type command struct {
 	Rank, Limit                      int
 	IDs                              []string
 	Source, Destination, ContentType string
+	Convert                          bool
 	Size                             int64
 }
 type photo struct {
@@ -273,11 +276,24 @@ func transfer(cmd command) {
 	}
 	// The PUT pulls from the GET body. No producer queue, temp file, or automatic retry.
 	meter := &progress{}
-	req, err := http.NewRequest("PUT", cmd.Destination, io.TeeReader(io.LimitReader(response.Body, cmd.Size), meter))
+	var source io.Reader = io.TeeReader(io.LimitReader(response.Body, cmd.Size), meter)
+	length := cmd.Size
+	if cmd.Convert {
+		convert := exec.Command("magick", "-limit", "thread", "1", "heic:-[0]", "-auto-orient", "-colorspace", "sRGB", "-resize", "2560x2560>", "-strip", "-quality", "88", "jpeg:-")
+		convert.Env = append(os.Environ(), "MAGICK_TEMPORARY_PATH=/dev/shm")
+		convert.Stdin = source
+		jpeg, err := convert.Output()
+		if err != nil || meter.sent != cmd.Size || len(jpeg) == 0 {
+			fail("convert")
+		}
+		source = bytes.NewReader(jpeg)
+		length = int64(len(jpeg))
+	}
+	req, err := http.NewRequest("PUT", cmd.Destination, source)
 	if err != nil {
 		fail("destination")
 	}
-	req.ContentLength = cmd.Size
+	req.ContentLength = length
 	req.Header.Set("Content-Type", cmd.ContentType)
 	result, err := client.Do(req)
 	if err != nil || result.StatusCode/100 != 2 || meter.sent != cmd.Size {

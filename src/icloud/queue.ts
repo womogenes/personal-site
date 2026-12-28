@@ -11,10 +11,12 @@ import {
 } from '@lib/b2-media';
 import {
   isVideo,
+  isHeic,
   maxPreviewSize,
   maxUploadSize,
   mediaType,
   projectFor,
+  uploadName,
 } from '@lib/media';
 import { cachedPhoto, run, thumbnail } from './bridge';
 
@@ -123,9 +125,11 @@ function pump(store: Store) {
         job.error =
           err.message === 'auth'
             ? 'Run rclone config reconnect icloud: and retry.'
-            : err.message === 'unsupported'
-              ? 'Unsupported image.'
-              : 'Transfer failed.';
+            : err.message === 'convert'
+              ? 'HEIC conversion failed. Check ImageMagick.'
+              : err.message === 'unsupported'
+                ? 'Unsupported image.'
+                : 'Transfer failed.';
       })
       .finally(() => {
         active--;
@@ -134,13 +138,31 @@ function pump(store: Store) {
   }
 }
 
+// Bound full-resolution HEIC decoding separately from the 16 network workers.
+const waiting: Array<() => void> = [];
+let decoders = 4;
+function acquireDecoder() {
+  if (decoders > 0) {
+    decoders--;
+    return;
+  }
+  return new Promise<void>((resolve) => waiting.push(resolve));
+}
+function releaseDecoder() {
+  const next = waiting.shift();
+  if (next) next();
+  else decoders++;
+}
+
 async function transfer(store: Store, job: Job) {
   const { client } = store;
   const [photo] = await run({ action: 'lookup', ids: [job.id] });
   if (photo?.id !== job.id) throw new Error('lookup');
   job.name = photo.name;
   job.size = photo.size;
-  const type = mediaType(photo.name);
+  const convert = isHeic(photo.name);
+  const name = uploadName(photo.name);
+  const type = mediaType(name);
   if (
     !type ||
     !photo.original ||
@@ -149,7 +171,7 @@ async function transfer(store: Store, job: Job) {
   )
     throw new Error('unsupported');
   const hash = digest(job.id);
-  const key = mediaKey(job.project, photo.name, hash.slice(0, 16));
+  const key = mediaKey(job.project, name, hash.slice(0, 16));
   try {
     await client.send(new HeadObjectCommand({ Bucket: bucket, Key: key }));
     return;
@@ -188,7 +210,7 @@ async function transfer(store: Store, job: Job) {
       Bucket: bucket,
       Key: key,
       ContentType: type,
-      ContentLength: photo.size,
+      ContentLength: convert ? undefined : photo.size,
       Metadata: metadata,
     }),
     {
@@ -196,14 +218,20 @@ async function transfer(store: Store, job: Job) {
       signableHeaders: new Set(['content-type', 'content-length']),
     },
   );
-  await run(
-    {
-      action: 'transfer',
-      source: photo.original,
-      destination,
-      contentType: type,
-      size: photo.size,
-    },
-    (bytes) => (job.bytes = bytes),
-  );
+  if (convert) await acquireDecoder();
+  try {
+    await run(
+      {
+        action: 'transfer',
+        source: photo.original,
+        destination,
+        convert,
+        contentType: type,
+        size: photo.size,
+      },
+      (bytes) => (job.bytes = bytes),
+    );
+  } finally {
+    if (convert) releaseDecoder();
+  }
 }

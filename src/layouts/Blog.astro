@@ -1,14 +1,158 @@
 ---
+import { parse, HTMLElement } from 'node-html-parser';
 import Base from '@/layouts/Base.astro';
+import {
+  BlogCarousel,
+  BlogFigure,
+  type Slide,
+} from '@/components/BlogCarousel';
+import { isVideo, previewFormat } from '@lib/media';
+import { bucket, previewKey, safeObjectKey } from '@lib/b2-media';
 
 const { title } = Astro.props.frontmatter;
+const article = parse(await Astro.slots.render('default'), { comment: true });
+
+const origin = `https://${bucket}.s3.us-west-004.backblazeb2.com`;
+const cdn = 'https://media.wfeng.dev';
+
+function mediaKey(src: string) {
+  const url = URL.parse(src);
+  if (!url || (url.origin !== origin && url.origin !== cdn)) return;
+  try {
+    const key = decodeURIComponent(url.pathname.slice(1));
+    if (safeObjectKey(key)) return key;
+  } catch {
+    return;
+  }
+}
+
+async function videoPoster(src: string) {
+  const key = mediaKey(src);
+  if (!key) return;
+  try {
+    const response = await fetch(origin + new URL(src).pathname, {
+      method: 'HEAD',
+      redirect: 'error',
+      signal: AbortSignal.timeout(3000),
+    });
+    const format = response.headers.get('x-amz-meta-preview');
+    if (response.ok && previewFormat(format))
+      return cdn + '/' + previewKey(key, format);
+  } catch {
+    // A missing poster should never prevent a post from rendering.
+  }
+}
+
+type Block = string | Slide[];
+
+function blocks(node: (typeof article.childNodes)[number]): Block[] {
+  if (
+    !(node instanceof HTMLElement) ||
+    node.rawTagName !== 'p' ||
+    !node.querySelector('img')
+  )
+    return [node.toString()];
+
+  // Markdown soft breaks can put a photo and its surrounding prose in one paragraph.
+  const result: Block[] = [];
+  let prose: string[] = [];
+  function flush() {
+    const html = prose
+      .join('\n')
+      .replace(/<br\s*\/?>\s*$/i, '')
+      .trim();
+    if (html) result.push(`<p>${html}</p>`);
+    prose = [];
+  }
+  for (const line of node.innerHTML.split('\n')) {
+    const fragment = parse(line);
+    const images = fragment.children.filter(
+      (child) => child.rawTagName !== 'br',
+    );
+    if (
+      fragment.textContent.trim() ||
+      !images.length ||
+      !images.every(
+        (child) =>
+          child.rawTagName === 'img' ||
+          (child.rawTagName === 'a' &&
+            child.children.length === 1 &&
+            child.children[0].rawTagName === 'img'),
+      )
+    ) {
+      prose.push(line);
+      continue;
+    }
+    flush();
+    const previous = result.at(-1);
+    const slides = Array.isArray(previous) ? previous : [];
+    if (!Array.isArray(previous)) result.push(slides);
+    for (const child of images) {
+      const image = child.rawTagName === 'img' ? child : child.children[0];
+      const src = image.getAttribute('src') ?? '';
+      const alt = image.getAttribute('alt') ?? '';
+      const video = isVideo(src.split(/[?#]/, 1)[0]);
+      slides.push(video ? { src, alt } : { html: child.outerHTML, alt });
+    }
+  }
+  if (!result.length) return [node.toString()];
+  flush();
+  return result;
+}
+
+const content = article.childNodes.flatMap(blocks);
+await Promise.all(
+  content.flat().map(async (slide) => {
+    if (typeof slide !== 'string' && 'src' in slide)
+      slide.poster = await videoPoster(slide.src);
+  }),
+);
 ---
 
 <Base title={title}>
-  <main class="min-h-screen px-4 py-12 lg:pt-32 dark:bg-zinc-900">
-    <article class="blog dark:blog-invert blog-img:rounded-lg mx-auto not-dark:text-black not-dark:blog-headings:text-black">
-      <h1>{title}</h1>
-      <slot />
-    </article>
+  <main class="min-h-screen px-4 py-8 lg:pt-32 dark:bg-zinc-900">
+    <div class="mx-auto max-w-164">
+      <nav class="mb-6">
+        <a href="/" class="flex w-fit items-center gap-4">
+          <img
+            src="/favicon.svg"
+            alt="womogenes home"
+            class="size-6 transition-transform hover:rotate-60"
+          />
+          <span class="font-semibold">womogenes</span>
+        </a>
+      </nav>
+
+      <article
+        class="blog dark:blog-invert blog-img:rounded-lg not-dark:blog-headings:text-black [&_figcaption]:text-muted-foreground max-w-none [--photo-height:min(60svh,32rem)] not-dark:text-black [&_figcaption]:mt-3 [&_figcaption]:text-center [&_figcaption]:text-sm [&_figure_img]:w-auto"
+      >
+        <h1>{title}</h1>
+        {
+          content.map((block, position) => {
+            if (typeof block === 'string') return <Fragment set:html={block} />;
+            const [slide] = block;
+            return (
+              <div
+                class:list={[
+                  'not-blog my-5 scheme-light-dark [&_figure_:is(img,video)]:mx-auto [&_figure_:is(img,video)]:max-h-(--photo-height) [&_figure_:is(img,video)]:rounded-lg [&_figure_:is(img,video)]:object-contain',
+                  block.length > 1 &&
+                    'mx-12 md:mx-0 [&_figure_:is(img,video)]:absolute [&_figure_:is(img,video)]:inset-0 [&_figure_:is(img,video)]:my-auto [&_figure_:is(img,video)]:max-h-full [&_figure>div]:relative [&_figure>div]:aspect-4/3 [&_figure>div]:max-h-(--photo-height) md:[&_figure>div]:aspect-video',
+                ]}
+              >
+                {block.length === 1 ? (
+                  <BlogFigure slide={slide} />
+                ) : (
+                  <BlogCarousel
+                    client:visible
+                    slides={block}
+                    position={position}
+                  />
+                )}
+              </div>
+            );
+          })
+        }
+      </article>
+    </div>
   </main>
 </Base>

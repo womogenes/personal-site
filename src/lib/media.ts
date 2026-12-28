@@ -13,6 +13,14 @@ export const mediaTypes = {
   webp: 'image/webp',
 } as const;
 
+export function isHeic(name: string) {
+  return /\.hei[cf]$/i.test(name);
+}
+
+export function uploadName(name: string) {
+  return name.replace(/\.hei[cf]$/i, '.jpg');
+}
+
 export function isVideo(name: string) {
   return mediaType(name)?.startsWith('video/') ?? false;
 }
@@ -73,6 +81,7 @@ export type MediaObject = {
   size: number;
   modified: string;
   thumbnailUrl?: string;
+  revision?: string;
   duration?: number;
 };
 
