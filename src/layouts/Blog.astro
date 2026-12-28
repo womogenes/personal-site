@@ -124,7 +124,7 @@ await Promise.all(
       </nav>
 
       <article
-        class="blog dark:blog-invert blog-img:rounded-lg not-dark:blog-headings:text-black [&_figcaption]:text-muted-foreground max-w-none [--photo-height:min(60svh,32rem)] not-dark:text-black [&_figcaption]:mt-3 [&_figcaption]:text-center [&_figcaption]:text-sm [&_figure_img]:w-auto"
+        class="blog dark:blog-invert blog-img:rounded-lg not-dark:blog-headings:text-black [&_figcaption]:text-muted-foreground max-w-none [--photo-height:75svh] not-dark:text-black md:[--photo-height:min(60svh,32rem)] [&_figcaption]:mt-3 [&_figcaption]:text-center [&_figcaption]:text-sm [&_figure_img]:w-auto"
       >
         <h1>{title}</h1>
         {
@@ -136,7 +136,7 @@ await Promise.all(
                 class:list={[
                   'not-blog my-5 scheme-light-dark [&_figure_:is(img,video)]:mx-auto [&_figure_:is(img,video)]:max-h-(--photo-height) [&_figure_:is(img,video)]:rounded-lg [&_figure_:is(img,video)]:object-contain',
                   block.length > 1 &&
-                    'mx-12 md:mx-0 [&_figure_:is(img,video)]:absolute [&_figure_:is(img,video)]:inset-0 [&_figure_:is(img,video)]:my-auto [&_figure_:is(img,video)]:max-h-full [&_figure>div]:relative [&_figure>div]:aspect-4/3 [&_figure>div]:max-h-(--photo-height) md:[&_figure>div]:aspect-video',
+                    'max-md:[&_[data-slot=carousel-next]]:right-2 max-md:[&_[data-slot=carousel-previous]]:left-2 [&_figure_:is(img,video)]:absolute [&_figure_:is(img,video)]:inset-0 [&_figure_:is(img,video)]:my-auto [&_figure_:is(img,video)]:max-h-full [&_figure>div]:relative [&_figure>div]:aspect-square [&_figure>div]:max-h-(--photo-height) sm:[&_figure>div]:aspect-4/3 md:[&_figure>div]:aspect-video',
                 ]}
               >
                 {block.length === 1 ? (
